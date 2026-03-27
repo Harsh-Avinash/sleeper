@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>SLEEPER</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Space+Grotesk:wght@300;400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --white: #ffffff;
+      --black: #000000;
+      --bar-h: 44px;
+      --input-h: 72px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--black);
+      color: var(--white);
+      font-family: 'Space Grotesk', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      touch-action: manipulation;
+    }
+
+    /* ── LAYOUT ─────────────────────────────────────────────── */
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      position: relative;
+    }
+
+    /* ── STATUS BAR ─────────────────────────────────────────── */
+    #statusbar {
+      flex-shrink: 0;
+      height: var(--bar-h);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      z-index: 10;
+    }
+
+    #wordmark {
+      font-family: 'Space Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.22em;
+      color: rgba(255,255,255,0.4);
+      text-transform: uppercase;
+      user-select: none;
+    }
+
+    #indicators {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .dot-label {
+      font-family: 'Space Mono', monospace;
+      font-size: 8px;
+      letter-spacing: 0.1em;
+      color: rgba(255,255,255,0.2);
+      text-transform: uppercase;
+    }
+
+    .dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.2);
+      transition: background 0.4s ease, opacity 0.4s ease;
+    }
+
+    .dot.active {
+      background: rgba(255,255,255,0.9);
+      animation: breathe 3s ease-in-out infinite;
+    }
+
+    @keyframes breathe {
+      0%, 100% { opacity: 0.9; }
+      50%       { opacity: 0.45; }
+    }
+
+    /* ── MESSAGE LIST ───────────────────────────────────────── */
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 20px 16px 8px;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+
+      /* hide scrollbar */
+      scrollbar-width: none;
+    }
+    #messages::-webkit-scrollbar { display: none; }
+
+    /* empty state */
+    #empty {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    #empty span {
+      font-family: 'Space Mono', monospace;
+      font-size: 13px;
+      letter-spacing: 0.18em;
+      color: rgba(255,255,255,0.2);
+      text-transform: lowercase;
+    }
+
+    /* message enter animation */
+    @keyframes msgIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .msg {
+      animation: msgIn 200ms ease forwards;
+      margin-bottom: 16px;
+      max-width: 88%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* user bubble */
+    .msg.user {
+      align-self: flex-end;
+      margin-left: auto;
+      align-items: flex-end;
+    }
+
+    .msg.user .bubble {
+      background: var(--white);
+      color: var(--black);
+      border-radius: 999px;
+      padding: 10px 18px;
+      font-size: 15px;
+      font-weight: 400;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    /* assistant text */
+    .msg.assistant {
+      align-self: flex-start;
+      align-items: flex-start;
+    }
+
+    .msg.assistant .bubble {
+      background: transparent;
+      color: var(--white);
+      font-size: 15px;
+      font-weight: 300;
+      line-height: 1.6;
+      word-break: break-word;
+      padding: 2px 0 2px 14px;
+      border-left: 2px solid rgba(255,255,255,0.22);
+    }
+
+    /* error */
+    .msg.error .bubble {
+      background: transparent;
+      color: rgba(255, 80, 80, 0.85);
+      font-family: 'Space Mono', monospace;
+      font-size: 12px;
+      padding: 4px 0 4px 14px;
+      border-left: 2px solid rgba(255, 80, 80, 0.4);
+    }
+
+    /* streaming cursor */
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0; }
+    }
+
+    .cursor {
+      display: inline-block;
+      animation: blink 1s step-end infinite;
+      color: rgba(255,255,255,0.7);
+    }
+
+    /* ── INPUT FADE ─────────────────────────────────────────── */
+    #input-fade {
+      flex-shrink: 0;
+      position: relative;
+      z-index: 5;
+    }
+
+    #input-fade::before {
+      content: '';
+      position: absolute;
+      bottom: 100%;
+      left: 0; right: 0;
+      height: 48px;
+      background: linear-gradient(to top, rgba(0,0,0,0.95), transparent);
+      pointer-events: none;
+    }
+
+    /* ── INPUT ROW ──────────────────────────────────────────── */
+    #inputrow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      padding-bottom: calc(12px + var(--safe-bottom));
+      background: var(--black);
+    }
+
+    #input {
+      flex: 1;
+      background: var(--black);
+      color: var(--white);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 999px;
+      padding: 11px 20px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 15px;
+      font-weight: 400;
+      outline: none;
+      caret-color: var(--white);
+      transition: border-color 0.2s ease;
+      min-width: 0;
+    }
+
+    #input::placeholder {
+      color: rgba(255,255,255,0.22);
+      font-family: 'Space Mono', monospace;
+      font-size: 12px;
+      letter-spacing: 0.05em;
+    }
+
+    #input:focus {
+      border-color: rgba(255,255,255,0.32);
+    }
+
+    /* voice button */
+    #voicebtn {
+      flex-shrink: 0;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--black);
+      border: 1px solid rgba(255,255,255,0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      position: relative;
+      transition: border-color 0.2s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #voicebtn:active {
+      border-color: rgba(255,255,255,0.5);
+    }
+
+    #voicebtn svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    /* listening pulse ring */
+    #voicebtn.listening {
+      border-color: rgba(255,255,255,0.7);
+    }
+
+    #voicebtn.listening::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.3);
+      animation: voicePulse 1.2s ease-out infinite;
+    }
+
+    @keyframes voicePulse {
+      0%   { transform: scale(1);   opacity: 0.6; }
+      100% { transform: scale(1.4); opacity: 0; }
+    }
+
+    /* ── GLYPH SENSOR OVERLAY ───────────────────────────────── */
+    #sensor-overlay {
+      position: fixed;
+      bottom: calc(var(--input-h) + var(--safe-bottom) + 12px);
+      left: 14px;
+      font-family: 'Space Mono', monospace;
+      font-size: 9px;
+      line-height: 1.7;
+      color: rgba(255,255,255,0.3);
+      letter-spacing: 0.06em;
+      pointer-events: none;
+      display: none;
+      z-index: 4;
+    }
+
+    #sensor-overlay.visible {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- STATUS BAR -->
+  <div id="statusbar">
+    <div id="wordmark">SLEEPER</div>
+    <div id="indicators">
+      <div class="dot-group">
+        <span class="dot-label">api</span>
+        <span class="dot" id="dot-api" title="Claude API"></span>
+      </div>
+      <div class="dot-group">
+        <span class="dot-label">glyph</span>
+        <span class="dot" id="dot-glyph" title="Glyph LEDs"></span>
+      </div>
+      <div class="dot-group">
+        <span class="dot-label">imu</span>
+        <span class="dot" id="dot-imu" title="IMU sensor"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MESSAGE LIST -->
+  <div id="messages">
+    <div id="empty"><span>say something</span></div>
+  </div>
+
+  <!-- INPUT -->
+  <div id="input-fade">
+    <div id="inputrow">
+      <input
+        id="input"
+        type="text"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+        placeholder="message..."
+      />
+      <button id="voicebtn" aria-label="Voice input">
+        <!-- mic icon -->
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="9" y="2" width="6" height="12" rx="3" stroke="white" stroke-width="1.5"/>
+          <path d="M5 10a7 7 0 0 0 14 0" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+          <line x1="12" y1="17" x2="12" y2="21" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+          <line x1="9" y1="21" x2="15" y2="21" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<!-- SENSOR OVERLAY -->
+<div id="sensor-overlay" aria-hidden="true">
+  <div id="gyro-x">gx  —</div>
+  <div id="gyro-y">gy  —</div>
+  <div id="gyro-z">gz  —</div>
+</div>
+
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script>
+  // ── DOM refs ──────────────────────────────────────────────
+  const $messages    = document.getElementById('messages');
+  const $empty       = document.getElementById('empty');
+  const $input       = document.getElementById('input');
+  const $voicebtn    = document.getElementById('voicebtn');
+  const $dotApi      = document.getElementById('dot-api');
+  const $dotGlyph    = document.getElementById('dot-glyph');
+  const $dotImu      = document.getElementById('dot-imu');
+  const $sensorPanel = document.getElementById('sensor-overlay');
+  const $gyroX       = document.getElementById('gyro-x');
+  const $gyroY       = document.getElementById('gyro-y');
+  const $gyroZ       = document.getElementById('gyro-z');
+
+  // ── State ─────────────────────────────────────────────────
+  let currentAssistantBubble = null;
+  let isStreaming = false;
+
+  // ── Socket.IO ─────────────────────────────────────────────
+  const socket = io(window.location.origin, { transports: ['websocket', 'polling'] });
+
+  socket.on('connect', () => {
+    $dotApi.classList.add('active');
+  });
+
+  socket.on('disconnect', () => {
+    $dotApi.classList.remove('active');
+  });
+
+  socket.on('status', (data) => {
+    if (data.hardware) {
+      if (data.hardware.glyph) $dotGlyph.classList.add('active');
+      if (data.hardware.imu) {
+        $dotImu.classList.add('active');
+        $sensorPanel.classList.add('visible');
+      }
+    }
+  });
+
+  socket.on('sensors', (data) => {
+    if (!data.gyro || !data.gyro.available) return;
+    const fmt = (v) => (v >= 0 ? ' ' : '') + v.toFixed(3);
+    $gyroX.textContent = `gx  ${fmt(data.gyro.x)}`;
+    $gyroY.textContent = `gy  ${fmt(data.gyro.y)}`;
+    $gyroZ.textContent = `gz  ${fmt(data.gyro.z)}`;
+  });
+
+  socket.on('token', (data) => {
+    if (!currentAssistantBubble) {
+      currentAssistantBubble = createBubble('assistant');
+    }
+    // Remove cursor, append text, re-add cursor
+    const cursor = currentAssistantBubble.querySelector('.cursor');
+    if (cursor) cursor.remove();
+    currentAssistantBubble.appendChild(document.createTextNode(data.text));
+    const newCursor = document.createElement('span');
+    newCursor.className = 'cursor';
+    newCursor.textContent = '▋';
+    currentAssistantBubble.appendChild(newCursor);
+    scrollBottom();
+  });
+
+  socket.on('done', () => {
+    if (currentAssistantBubble) {
+      const cursor = currentAssistantBubble.querySelector('.cursor');
+      if (cursor) cursor.remove();
+      currentAssistantBubble = null;
+    }
+    isStreaming = false;
+    $input.disabled = false;
+    $input.focus();
+  });
+
+  socket.on('error', (data) => {
+    if (currentAssistantBubble) {
+      const cursor = currentAssistantBubble.querySelector('.cursor');
+      if (cursor) cursor.remove();
+      currentAssistantBubble = null;
+    }
+    isStreaming = false;
+    $input.disabled = false;
+    addError(data.message || 'unknown error');
+    scrollBottom();
+  });
+
+  socket.on('cleared', () => {
+    $messages.innerHTML = '';
+    $messages.appendChild($empty);
+    $empty.style.display = '';
+    currentAssistantBubble = null;
+    isStreaming = false;
+    $input.disabled = false;
+  });
+
+  // ── Message helpers ───────────────────────────────────────
+  function hideEmpty() {
+    $empty.style.display = 'none';
+  }
+
+  function createBubble(role) {
+    hideEmpty();
+    const wrap = document.createElement('div');
+    wrap.className = `msg ${role}`;
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    wrap.appendChild(bubble);
+    $messages.appendChild(wrap);
+    scrollBottom();
+    return bubble;
+  }
+
+  function addError(text) {
+    hideEmpty();
+    const wrap = document.createElement('div');
+    wrap.className = 'msg error';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = text;
+    wrap.appendChild(bubble);
+    $messages.appendChild(wrap);
+    scrollBottom();
+  }
+
+  function scrollBottom() {
+    $messages.scrollTop = $messages.scrollHeight;
+  }
+
+  // ── Send ──────────────────────────────────────────────────
+  function sendMessage(text) {
+    text = text.trim();
+    if (!text || isStreaming) return;
+
+    if (text === '/clear') {
+      socket.emit('clear');
+      $input.value = '';
+      return;
+    }
+
+    // User bubble
+    const bubble = createBubble('user');
+    bubble.textContent = text;
+    scrollBottom();
+
+    isStreaming = true;
+    $input.disabled = true;
+    currentAssistantBubble = null;
+
+    socket.emit('chat', { message: text });
+    $input.value = '';
+  }
+
+  $input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage($input.value);
+    }
+  });
+
+  // ── Voice input ───────────────────────────────────────────
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+  let isListening = false;
+
+  if (SpeechRecognition) {
+    recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+
+    recognition.onresult = (e) => {
+      let interim = '';
+      let final = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) {
+          final += e.results[i][0].transcript;
+        } else {
+          interim += e.results[i][0].transcript;
+        }
+      }
+      $input.value = final || interim;
+    };
+
+    recognition.onend = () => {
+      isListening = false;
+      $voicebtn.classList.remove('listening');
+      const val = $input.value.trim();
+      if (val) sendMessage(val);
+    };
+
+    recognition.onerror = () => {
+      isListening = false;
+      $voicebtn.classList.remove('listening');
+    };
+
+    $voicebtn.addEventListener('click', () => {
+      if (isListening) {
+        recognition.stop();
+      } else {
+        $input.value = '';
+        recognition.start();
+        isListening = true;
+        $voicebtn.classList.add('listening');
+      }
+    });
+  } else {
+    // No speech API — tap to focus input
+    $voicebtn.addEventListener('click', () => $input.focus());
+    $voicebtn.style.opacity = '0.3';
+  }
+
+  // ── Init ──────────────────────────────────────────────────
+  // Fetch hardware status on load
+  fetch('/api/status')
+    .then(r => r.json())
+    .then(data => {
+      if (data.claude) $dotApi.classList.add('active');
+      if (data.hardware?.glyph) $dotGlyph.classList.add('active');
+      if (data.hardware?.imu) {
+        $dotImu.classList.add('active');
+        $sensorPanel.classList.add('visible');
+      }
+    })
+    .catch(() => {});
+
+  // Focus input on load
+  setTimeout(() => $input.focus(), 100);
+</script>
+</body>
+</html>
